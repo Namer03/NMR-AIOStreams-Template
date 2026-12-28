@@ -118,7 +118,7 @@ You can also prepare the next episode, hide results before the digital release, 
 The formatter decides how each result is written. All of them are also saved in AIOStreams, so you can switch later.
 
 - **NMR** (default): shows everything as text.
-- **NMR Minimal**: the same lines and info as NMR, with small symbols instead of emojis. The style is based on [Tam-Taro](https://github.com/Tam-Taro/SEL-Filtering-and-Sorting)'s formatter.
+- **NMR Minimal**: the same info as NMR, with symbols and one clean font instead of emojis. Every detail appears only once above the filename. Only the SeaDex label is bold. The style is based on [Tam-Taro](https://github.com/Tam-Taro/SEL-Filtering-and-Sorting)'s formatter.
 - **NMR for apps with badges**: for Nuvio and Fluxa. It has the same title as NMR, such as 💎UHD | REMUX, then season and episode, SeaDex or release tier, languages, size, bitrate, service, and add-on. The filename is at the bottom. Everything else is left to the badges. When the filename doesn't mention something, the formatter adds the word so its badge can still appear.
 
 It is tested with these badge packs:

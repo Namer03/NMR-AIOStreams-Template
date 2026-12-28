@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 (2026-12-28)
+
+- NMR Minimal is easier to read: one font, full-size episode numbers, a bold BEST or ALTERNATIVE for SeaDex, and small ᴳᴮ and ᴹᵇᵖˢ
+- NMR Minimal no longer repeats details: source and HDR are only in the title
+- NMR Minimal shows editions such as IMAX or Extended
+
 ## 1.2.0 (2026-12-28)
 
 - New formatter for apps with badges (Nuvio, Fluxa) with the NMR title, season and episode, the filename, and only what the badges don't show

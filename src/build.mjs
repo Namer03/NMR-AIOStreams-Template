@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const here = new URL('.', import.meta.url);
 const { base, parts } = JSON.parse(readFileSync(new URL('base.json', here), 'utf8'));
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.2.1';
 const REPO = process.env.REPO ?? 'Namer03/NMR-AIOStreams-Template'; // used for the update links
 const TORBOX = 'https://torbox.app/subscription?referral=31530202-eef0-4f9d-be2b-781a58c40a30';
 
@@ -246,27 +246,46 @@ const badgeFormatter = {
   ].join('\n'),
 };
 
-// Same lines and info as the NMR formatter, drawn in the style of Tam-Taro's formatter.
-const smallCaps = (field) => `{${field}::join(' · ')::smallcaps::replace('ꜱ','s')}`;
+// Same info as the NMR formatter in one font, and every detail only once:
+// what the title says (resolution, source, HDR) is not repeated below it.
+const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+const mono = (x) => [...x].map((c) => {
+  const i = LETTERS.indexOf(c);
+  return i < 0 ? c : String.fromCodePoint(i < 52 ? 0x1d670 + i : 0x1d7f6 + i - 52);
+}).join('');
+const FONT = `::translate('${LETTERS}','${mono(LETTERS)}')`;
+const swap = (pairs) => pairs.map(([from, to]) => `::replace('${from}','${to}')`).join('');
+const SMALL_SIZE = swap([[' TB', 'ᵀᴮ'], [' GB', 'ᴳᴮ'], [' MB', 'ᴹᴮ'], [' KB', 'ᴷᴮ']]) + FONT;
+const SMALL_RATE = swap([[' Mbps', 'ᴹᵇᵖˢ'], [' Kbps', 'ᴷᵇᵖˢ']]) + FONT;
+const has = (tag, yes = true) => `stream.visualTags::~${tag}::is${yes}`;
+const visual = (conditions, word) => `{${conditions.join('::and::')}["  ·  ${mono(word)}"||""]}`;
+const bestTier = [1, 2, 3, 4, 5, 6, 7, 8].map((n) =>
+  `{stream.seadex::isfalse::and::stream.rseMatched::string::~T${n}::istrue${Array.from({ length: n - 1 }, (_, i) => `::and::stream.rseMatched::string::~T${i + 1}::isfalse`).join('')}["☆  ${mono(`Tier ${n}`)}   "||""]}`).join('');
 const minimalFormatter = {
-  name: "{stream.resolution::exists[\"{stream.resolution::replace('2160p','4K')::replace('1440p','2K')::replace('p','P')}\"||\"N/A\"]}"
-    + '{stream.quality::~REMUX::istrue[" 〈Remux〉"||""]}'
-    + '{stream.visualTags::~DV::istrue::and::stream.visualTags::~HDR10::istrue[" ✦ DV · HDR10"||""]}'
-    + '{stream.visualTags::~DV::istrue::and::stream.visualTags::~HDR10::isfalse[" ✦ DV"||""]}'
-    + '{stream.visualTags::~DV::isfalse::and::stream.visualTags::~HDR10::istrue[" ✦ HDR10"||""]}'
-    + '{stream.visualTags::~HLG::istrue[" ✦ HLG"||""]}'
-    + '{stream.visualTags::~DV::isfalse::and::stream.visualTags::~HDR10::isfalse::and::stream.visualTags::~HLG::isfalse[" ✧ SDR"||""]}',
+  name: `{stream.resolution::exists["{stream.resolution::replace('2160p','4K')::replace('1440p','2K')::replace('p','P')${FONT}}"||"${mono('N/A')}"]}`
+    + `{stream.quality::exists::and::stream.quality::~Unknown::isfalse["  {stream.quality::replace('BluRay REMUX','Remux')::replace('REMUX','Remux')${FONT}}"||""]}`
+    + visual([has('DV')], 'DV')
+    + visual([has('HDR10+')], 'HDR10+')
+    + visual([has('HDR10'), has('HDR10+', false)], 'HDR10')
+    + visual([has('HDR'), has('HDR10', false), has('HDR10+', false)], 'HDR')
+    + visual([has('HLG')], 'HLG')
+    + visual(['DV', 'HDR10+', 'HDR10', 'HDR', 'HLG'].map((x) => has(x, false)), 'SDR'),
   description: [
-    '{stream.seadexBest::istrue["» ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ"||""]}{stream.seadex::istrue::and::stream.seadexBest::isfalse["» ᴀʟᴛ ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ"||""]}'
-      + `{stream.seadex::isfalse::and::stream.rseMatched::exists["» ${smallCaps('stream.rseMatched')}"||""]}`,
-    "{?✎ {stream.title::title} ?}{?({stream.year}) ?}{?{stream.formattedSeasons::subscript::replace('S','s')} ?}{?{stream.formattedEpisodes::subscript::replace('E','ᴇ')}?}",
-    "{?〈{stream.quality}〉 ?}{?✦ {stream.visualTags::join(' · ')} ?}{?▣ {stream.encode} ?}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\"» {stream.regexMatched} \"||\"\"]}{stream.duration::>0[\"◷ {stream.duration::time}\"||\"\"]}",
-    `{?♬ {stream.audioTags::join(' · ')} ?}{?♯ {stream.audioChannels::join(' · ')} ?}{stream.languages::exists["⛿ ${smallCaps('stream.smallLanguageCodes')} "||""]}{stream.subtitles::exists["· sᴜʙ (${smallCaps('stream.smallSubtitleCodes')})"||""]}`,
-    '{stream.size::>0["◈ {stream.size::sbytes} "||""]}{stream.folderSize::>0["❖ {stream.folderSize::sbytes} "||""]}{stream.bitrate::>0["≈ {stream.bitrate::sbitrate} "||""]}{stream.type::=usenet::and::stream.age::exists["· {stream.age}"||""]}',
-    '{?▷ {stream.network}?}',
-    '{service.cached::istrue["⚡ ʀᴇᴀᴅʏ "||""]}{service.cached::isfalse["⏳ ɴᴏᴛ ʀᴇᴀᴅʏ "||""]}{service.id::exists["({service.shortName}) "||""]}{stream.library::istrue["☁︎ ʟɪʙʀᴀʀʏ "||""]}{stream.type::=usenet::or::stream.type::=stremio-usenet["⁽ⁿᶻᵇ⁾ "||""]}{stream.type::=p2p["⁽ᵖ²ᵖ⁾ "||""]}{stream.type::=http["⁽ʷᵉᵇ⁾ "||""]}{stream.type::=youtube["⁽ʸᵗ⁾ "||""]}{stream.type::=live["⁽ˡᶦᵛᵉ⁾ "||""]}{stream.proxied::istrue["⛊ ᴘʀᴏxɪᴇᴅ "||""]}{stream.private::istrue["⚿ ᴘʀɪᴠᴀᴛᴇ "||""]}➥ {addon.name}',
-    '{?» {stream.message}?}',
-    "{?▤ {stream.filename::replace('RARBG','')::replace('rarbg','')}?}",
+    `{stream.seadexBest::istrue["☆  ${bold('BEST')}   "||""]}{stream.seadex::istrue::and::stream.seadexBest::isfalse["☆  ${bold('ALTERNATIVE')}   "||""]}${bestTier}`
+      + `{stream.editions::exists["☆  {stream.editions::join(' · ')${FONT}}"||""]}{stream.visualTags::~IMAX::istrue::and::stream.editions::~IMAX::isfalse["☆  ${mono('IMAX')}"||""]}`,
+    `{?✎  {stream.title::title${FONT}}?}{? ({stream.year::string${FONT}})?}{?  ·  {stream.formattedSeasons${FONT}}?}{? {stream.formattedEpisodes${FONT}}?}`,
+    `{?✦  {stream.encode${FONT}}  ?}{stream.visualTags::remove('HDR+DV','DV Only','HDR Only','DV','HDR10+','HDR10','HDR','HLG','SDR','IMAX','Unknown')::length::>0["·  {stream.visualTags::remove('HDR+DV','DV Only','HDR Only','DV','HDR10+','HDR10','HDR','HLG','SDR','IMAX','Unknown')::join('  ·  ')${FONT}}  "||""]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse["·  {stream.regexMatched${FONT}}  "||""]}{stream.duration::>0["◷  {stream.duration::time::replace(':0s','')${FONT}}"||""]}`,
+    `{stream.audioTags::exists::or::stream.audioChannels::exists["♫  "||""]}{?{stream.audioTags::join('  ·  ')${FONT}} ?}{?({stream.audioChannels::join(' · ')${FONT}})?}`,
+    // "Dual Audio" says nothing new next to the two languages
+    `{stream.languages::exists::or::stream.subtitles::exists["⛿  "||""]}{stream.languages::length::>2["{stream.languageCodes::remove('Dual Audio')::join(' · ')${FONT}}   "||"{?{stream.languageCodes::join(' · ')${FONT}}   ?}"]}{stream.subtitles::exists["${mono('Sub')} ({stream.subtitleCodes::join(' · ')${FONT}})"||""]}`,
+    `{stream.size::>0["◈  {stream.size::sbytes${SMALL_SIZE}}"||""]}{stream.folderSize::>0["  /  {stream.folderSize::sbytes${SMALL_SIZE}}"||""]}{stream.bitrate::>0["  ·  {stream.bitrate::sbitrate${SMALL_RATE}}"||""]}{stream.type::=usenet::and::stream.age::exists["  ·  {stream.age${FONT}}"||""]}`,
+    `{?▷  {stream.network${FONT}}?}`,
+    `»  {service.cached::istrue["${mono('Ready')}  ·  "||""]}{service.cached::isfalse["${mono('Not Ready')}  ·  "||""]}{service.id::exists["{service.shortName${FONT}}  ·  "||""]}`
+      + [['stream.library::istrue', 'Library'], ['stream.type::=usenet::or::stream.type::=stremio-usenet', 'Usenet'], ['stream.type::=p2p', 'P2P'], ['stream.type::=http', 'Web Link'], ['stream.type::=youtube', 'Youtube'], ['stream.type::=live', 'Live'], ['stream.proxied::istrue', 'Proxied'], ['stream.private::istrue', 'Private']]
+        .map(([cond, word]) => `{${cond}["${mono(word)}  ·  "||""]}`).join('')
+      + `{addon.name${FONT}}`,
+    `{?ℹ  {stream.message${FONT}}?}`,
+    "{?▤  {stream.filename::replace('RARBG','')::replace('rarbg','')}?}",
   ].join('\n'),
 };
 const FORMATTERS = { nmr: parts.formatter, minimal: minimalFormatter, badges: badgeFormatter };
