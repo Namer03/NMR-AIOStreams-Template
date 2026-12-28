@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0 (2026-12-28)
+
+- New formatter for apps with badges (Nuvio, Fluxa) with the NMR title, season and episode, the filename, and only what the badges don't show
+- New NMR Minimal formatter: the same info as NMR in a small symbol style based on Tam-Taro's formatter
+- "Result style" is now called "Formatter", and all three NMR formatters are saved in AIOStreams
+
 ## 1.1.0 (2026-12-28)
 
 - One NMR template instead of two: choose the Fast or Slow preset, your own add-ons, or keep your current ones

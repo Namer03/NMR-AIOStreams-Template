@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const here = new URL('.', import.meta.url);
 const { base, parts } = JSON.parse(readFileSync(new URL('base.json', here), 'utf8'));
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 const REPO = process.env.REPO ?? 'Namer03/NMR-AIOStreams-Template'; // used for the update links
 const TORBOX = 'https://torbox.app/subscription?referral=31530202-eef0-4f9d-be2b-781a58c40a30';
 
@@ -182,6 +182,95 @@ const smallSort = [
 
 const bestSort = [...base.sortCriteria.cached].sort((a, b) => (b.key === 'streamExpressionMatched') - (a.key === 'streamExpressionMatched'));
 
+// ------------------------------------------------------------ badge formatter
+// For apps that draw badges (Nuvio, Fluxa). Badges are matched against this text
+// and the filename, so whatever the filename already says is left out here.
+// A word is only written when the filename lacks it, which also brings its badge back.
+const missing = (cond, word, spellings) =>
+  `{${cond}${spellings.map((x) => `::and::stream.filename::lower::~${x}::isfalse`).join('')}["${word} "||""]}`;
+const tag = (field, value, word, spellings) => missing(`stream.${field}::~${value}::istrue`, word, spellings);
+const FALLBACK = [
+  ...['2160p', '1440p', '1080p', '720p', '576p', '480p'].map((x) => missing(`stream.resolution::=${x}::istrue`, x, [x])),
+  // from 1080p up the title already says REMUX
+  missing('stream.quality::~REMUX::istrue::and::stream.resolution::~2160p::isfalse::and::stream.resolution::~1440p::isfalse::and::stream.resolution::~1080p::isfalse', 'REMUX', ['remux']),
+  missing('stream.quality::=BluRay::istrue', 'BluRay', ['bluray', 'blu-ray', 'bdrip', 'brrip']),
+  missing('stream.quality::=WEB-DL::istrue', 'WEB-DL', ['web']),
+  missing('stream.quality::=WEBRip::istrue', 'WEBRip', ['web']),
+  missing('stream.quality::=HDTV::istrue', 'HDTV', ['hdtv']),
+  tag('visualTags', 'DV', 'DV', ['.dv.', '.dv-', 'dovi', 'dolby vision', 'dolby.vision']),
+  tag('visualTags', 'HDR10+', 'HDR10+', ['hdr10+', 'hdr10plus', 'hdr10p']),
+  tag('visualTags', 'HDR10', 'HDR10', ['hdr10']),
+  tag('visualTags', 'HDR', 'HDR', ['hdr']),
+  tag('visualTags', '10bit', '10bit', ['10bit', '10-bit', '10 bit', 'hi10p']),
+  missing('stream.encode::=HEVC::istrue', 'HEVC', ['hevc', 'x265', 'h265', 'h.265', 'h 265']),
+  missing('stream.encode::=AVC::istrue', 'AVC', ['avc', 'x264', 'h264', 'h.264', 'h 264']),
+  missing('stream.encode::=AV1::istrue', 'AV1', ['av1']),
+  tag('audioTags', 'Atmos', 'Atmos', ['atmos']),
+  tag('audioTags', 'TrueHD', 'TrueHD', ['truehd', 'true-hd']),
+  tag('audioTags', 'DTS:X', 'DTS:X', ['dts-x', 'dts:x', 'dtsx', 'dts.x']),
+  tag('audioTags', 'DTS-HD MA', 'DTS-HD MA', ['dts-hd', 'dts.hd', 'dtshd', 'dts hd']),
+  tag('audioTags', 'DTS', 'DTS', ['dts']),
+  tag('audioTags', 'DD+', 'DD+', ['ddp', 'dd+', 'eac3', 'e-ac-3', 'eac-3']),
+  tag('audioTags', 'DD', 'DD', ['dd5', 'dd.5', 'dd 5', 'dd2', 'dd.2', 'dd 2', 'ac3', 'ac-3']),
+  tag('audioTags', 'FLAC', 'FLAC', ['flac']),
+  tag('audioTags', 'AAC', 'AAC', ['aac']),
+  tag('audioTags', 'OPUS', 'Opus', ['opus']),
+  ...['7.1', '5.1'].map((x) => // "DDP5.1" gets no 5.1 badge, so a separator is needed in front
+    tag('audioChannels', x, x, ['.', '-', '_', 'p', 'd', 'c', 's', 'a'].map((c) => c + x))),
+].join('');
+// Results without a filename (often direct links) get everything written out.
+const ALL_TAGS = ['{stream.resolution}', '{stream.quality}', "{stream.visualTags::join(' ')}", '{stream.encode}', "{stream.audioTags::join(' ')}", "{stream.audioChannels::join(' ')}"]
+  .map((x) => `{?${x} ?}`).join('');
+const bold = (x) => [...x].map((c) => {
+  const n = c.codePointAt(0);
+  return n >= 48 && n <= 57 ? String.fromCodePoint(0x1d7ec + n - 48) : n >= 65 && n <= 90 ? String.fromCodePoint(0x1d5d4 + n - 65) : c;
+}).join('');
+const TIERS = [['BD', 'BD', 8], ['Remux', 'REMUX', 3], ['UHD Bluray', 'UHD', 3], ['HD Bluray', 'HD', 3], ['Web', 'WEB', 6], ['Asian', 'ASIAN', 3]]
+  .flatMap(([name, label, n]) => Array.from({ length: n }, (_, i) =>
+    `{stream.seadex::isfalse::and::stream.rseMatched::~${name} T${i + 1}::istrue["🎚️ ${bold(`${label} T${i + 1}`)} "||""]}`)).join('');
+// Same title as the NMR formatter, without DV/HDR because the badges show those.
+const NMR_TITLE = parts.formatter.name.slice(0, parts.formatter.name.indexOf('{stream.visualTags'));
+// Written as words, because language badges only appear when the text names the language.
+const LANGUAGES = '{stream.languages::exists["🗣️ {stream.languages::join(\' / \')} "||""]}';
+const badgeFormatter = {
+  name: NMR_TITLE,
+  description: [
+    // season and episode as read from the file; without a filename, the title too
+    '{stream.filename::exists[""||"🎬 {stream.title::title} {stream.year} "]}{?🍂 {stream.formattedSeasons} ?}{?🎞️ {stream.formattedEpisodes}?}',
+    `{stream.seadexBest::istrue["🎚️ SeaDex Best "||""]}{stream.seadex::istrue::and::stream.seadexBest::isfalse["🎚️ SeaDex Alt "||""]}${TIERS}${LANGUAGES}`,
+    '{stream.size::>0["📦 {stream.size::sbytes} "||""]}{stream.folderSize::>0["/ {stream.folderSize::sbytes} "||""]}{stream.bitrate::>0["📊 {stream.bitrate::sbitrate} "||""]}{service.cached::isfalse::and::stream.seeders::>0["🌱 {stream.seeders} "||""]}{stream.type::=usenet::and::stream.age::exists["📅 {stream.age} "||""]}',
+    '{service.cached::istrue["⚡Ready "||""]}{service.cached::isfalse["❌ Not Ready "||""]}{service.id::exists["[{service.shortName}] "||""]}{stream.library::istrue["📌 Library "||""]}{stream.type::=usenet["📰 Usenet "||""]}{stream.type::=http["💻 Direct Link "||""]}{stream.type::=p2p["🧲 P2P "||""]}{stream.proxied::istrue["🔒 Proxied "||""]}{stream.private::istrue["🔑 Private "||""]}🔍 {addon.name}',
+    `{stream.filename::exists["${FALLBACK}"||"${ALL_TAGS}"]}`,
+    '{?ℹ️ {stream.message}?}',
+    '{?📁 {stream.filename}?}',
+  ].join('\n'),
+};
+
+// Same lines and info as the NMR formatter, drawn in the style of Tam-Taro's formatter.
+const smallCaps = (field) => `{${field}::join(' · ')::smallcaps::replace('ꜱ','s')}`;
+const minimalFormatter = {
+  name: "{stream.resolution::exists[\"{stream.resolution::replace('2160p','4K')::replace('1440p','2K')::replace('p','P')}\"||\"N/A\"]}"
+    + '{stream.quality::~REMUX::istrue[" 〈Remux〉"||""]}'
+    + '{stream.visualTags::~DV::istrue::and::stream.visualTags::~HDR10::istrue[" ✦ DV · HDR10"||""]}'
+    + '{stream.visualTags::~DV::istrue::and::stream.visualTags::~HDR10::isfalse[" ✦ DV"||""]}'
+    + '{stream.visualTags::~DV::isfalse::and::stream.visualTags::~HDR10::istrue[" ✦ HDR10"||""]}'
+    + '{stream.visualTags::~HLG::istrue[" ✦ HLG"||""]}'
+    + '{stream.visualTags::~DV::isfalse::and::stream.visualTags::~HDR10::isfalse::and::stream.visualTags::~HLG::isfalse[" ✧ SDR"||""]}',
+  description: [
+    '{stream.seadexBest::istrue["» ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ"||""]}{stream.seadex::istrue::and::stream.seadexBest::isfalse["» ᴀʟᴛ ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ"||""]}'
+      + `{stream.seadex::isfalse::and::stream.rseMatched::exists["» ${smallCaps('stream.rseMatched')}"||""]}`,
+    "{?✎ {stream.title::title} ?}{?({stream.year}) ?}{?{stream.formattedSeasons::subscript::replace('S','s')} ?}{?{stream.formattedEpisodes::subscript::replace('E','ᴇ')}?}",
+    "{?〈{stream.quality}〉 ?}{?✦ {stream.visualTags::join(' · ')} ?}{?▣ {stream.encode} ?}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\"» {stream.regexMatched} \"||\"\"]}{stream.duration::>0[\"◷ {stream.duration::time}\"||\"\"]}",
+    `{?♬ {stream.audioTags::join(' · ')} ?}{?♯ {stream.audioChannels::join(' · ')} ?}{stream.languages::exists["⛿ ${smallCaps('stream.smallLanguageCodes')} "||""]}{stream.subtitles::exists["· sᴜʙ (${smallCaps('stream.smallSubtitleCodes')})"||""]}`,
+    '{stream.size::>0["◈ {stream.size::sbytes} "||""]}{stream.folderSize::>0["❖ {stream.folderSize::sbytes} "||""]}{stream.bitrate::>0["≈ {stream.bitrate::sbitrate} "||""]}{stream.type::=usenet::and::stream.age::exists["· {stream.age}"||""]}',
+    '{?▷ {stream.network}?}',
+    '{service.cached::istrue["⚡ ʀᴇᴀᴅʏ "||""]}{service.cached::isfalse["⏳ ɴᴏᴛ ʀᴇᴀᴅʏ "||""]}{service.id::exists["({service.shortName}) "||""]}{stream.library::istrue["☁︎ ʟɪʙʀᴀʀʏ "||""]}{stream.type::=usenet::or::stream.type::=stremio-usenet["⁽ⁿᶻᵇ⁾ "||""]}{stream.type::=p2p["⁽ᵖ²ᵖ⁾ "||""]}{stream.type::=http["⁽ʷᵉᵇ⁾ "||""]}{stream.type::=youtube["⁽ʸᵗ⁾ "||""]}{stream.type::=live["⁽ˡᶦᵛᵉ⁾ "||""]}{stream.proxied::istrue["⛊ ᴘʀᴏxɪᴇᴅ "||""]}{stream.private::istrue["⚿ ᴘʀɪᴠᴀᴛᴇ "||""]}➥ {addon.name}',
+    '{?» {stream.message}?}',
+    "{?▤ {stream.filename::replace('RARBG','')::replace('rarbg','')}?}",
+  ].join('\n'),
+};
+const FORMATTERS = { nmr: parts.formatter, minimal: minimalFormatter, badges: badgeFormatter };
+
 // ---------------------------------------------------------------------- config
 const subtitleAddon = {
   type: 'custom', instanceId: '5c5', enabled: true, category: 'Subs',
@@ -199,7 +288,14 @@ const config = {
   presets: { __if: 'inputs.preset != keep', __value: [...presets, when('inputs.subtitleUrl', subtitleAddon)] },
   formatter: {
     __if: 'inputs.look.formatter != keep',
-    __value: { id: 'custom', definitions: { custom: parts.formatter } },
+    __value: {
+      id: 'custom',
+      definitions: {
+        custom: { __switch: 'inputs.look.formatter', cases: FORMATTERS, default: FORMATTERS.nmr },
+        // all stay selectable later in AIOStreams
+        saved: { NMR: FORMATTERS.nmr, 'NMR Minimal': FORMATTERS.minimal, 'NMR Badges': FORMATTERS.badges },
+      },
+    },
   },
   statistics: { ...parts.statistics, enabled: '{{inputs.look.stats}}' },
   precacheNextEpisode: '{{inputs.extras.nextEpisode}}',
@@ -372,10 +468,10 @@ const inputs = [
     bool('upscaled', 'Hide AI upscales', 'Hides releases marked as upscaled or AI enhanced.', false),
     bool('otherLanguages', 'Rank other languages lower', 'Pushes down releases that are only in languages you did not choose.', true),
   ] },
-  { id: 'look', name: 'Name and look', type: 'subsection', subsectionIntent: 'inline', description: 'Add-on name, logo, result style and statistics.', subOptions: [
+  { id: 'look', name: 'Name and look', type: 'subsection', subsectionIntent: 'inline', description: 'Add-on name, logo, formatter and statistics.', subOptions: [
     { id: 'addonName', name: 'Add-on name', description: 'Shown in your app.', type: 'string', default: 'NMR' },
     { id: 'addonLogo', name: 'Logo', description: 'Image link.', type: 'url', default: 'https://pbs.twimg.com/tweet_video_thumb/HS7WrbvWkAEPkcR.jpg' },
-    { id: 'formatter', name: 'Result style', description: 'How each result is written.', type: 'select', default: 'nmr', options: [opt('nmr', 'NMR'), opt('keep', 'Keep my current style')] },
+    { id: 'formatter', name: 'Formatter', description: 'How each result is written. Minimal shows the same info as NMR with small symbols instead of emojis. The badge version leaves out what badge packs already show, such as resolution, source, HDR, codec and audio.', type: 'select', default: 'nmr', options: [opt('nmr', 'NMR'), opt('minimal', 'NMR Minimal'), opt('badges', 'NMR for apps with badges (Nuvio, Fluxa)'), opt('keep', 'Keep my current formatter')] },
     bool('stats', 'Show statistics', 'Adds a summary under the results.', true),
   ] },
   ...(REPO ? [{ id: 'credits', name: 'Links', description: 'Guide and updates', type: 'socials', socials: [{ id: 'github', url: `https://github.com/${REPO}` }] }] : []),

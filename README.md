@@ -111,7 +111,20 @@ Movies and series list everything within the limits first. Inside each group, be
 
 **Result list** starts on the NMR default: everything with Slow, otherwise tidy. Tidy drops weak results when there are enough good ones. For a short list, use Tidy with 3 to 5 results per quality.
 
-You can also prepare the next episode, hide results before the digital release, hide AI upscales, rank other languages lower, and change the name, logo, result style, and statistics.
+You can also prepare the next episode, hide results before the digital release, hide AI upscales, rank other languages lower, and change the name, logo, formatter, and statistics.
+
+### Formatter
+
+The formatter decides how each result is written. All of them are also saved in AIOStreams, so you can switch later.
+
+- **NMR** (default): shows everything as text.
+- **NMR Minimal**: the same lines and info as NMR, with small symbols instead of emojis. The style is based on [Tam-Taro](https://github.com/Tam-Taro/SEL-Filtering-and-Sorting)'s formatter.
+- **NMR for apps with badges**: for Nuvio and Fluxa. It has the same title as NMR, such as 💎UHD | REMUX, then season and episode, SeaDex or release tier, languages, size, bitrate, service, and add-on. The filename is at the bottom. Everything else is left to the badges. When the filename doesn't mention something, the formatter adds the word so its badge can still appear.
+
+It is tested with these badge packs:
+
+- [FR-Badges, light](https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/badges-light.json) and [FR-Badges, dark icons](https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/badges-icon-dark.json)
+- [nuvio-badges](https://raw.githubusercontent.com/jsaxon2/nuvio-badges/main/badges.json)
 
 ## Good to know
 
