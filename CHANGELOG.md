@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.2 (2026-12-28)
+
+- NMR Minimal has a new font and a star in the title: ✦ is cached, ✧ is not cached yet
+- NMR Minimal shows full release tiers again, such as BD T4 or REMUX T1, in the same bold style as the SeaDex label
+- NMR Minimal no longer writes WEB-DL or BluRay in the title
+
 ## 1.2.1 (2026-12-28)
 
 - NMR Minimal is easier to read: one font, full-size episode numbers, a bold BEST or ALTERNATIVE for SeaDex, and small ᴳᴮ and ᴹᵇᵖˢ

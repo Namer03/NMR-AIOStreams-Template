@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const here = new URL('.', import.meta.url);
 const { base, parts } = JSON.parse(readFileSync(new URL('base.json', here), 'utf8'));
 
-export const VERSION = '1.2.1';
+export const VERSION = '1.2.2';
 const REPO = process.env.REPO ?? 'Namer03/NMR-AIOStreams-Template'; // used for the update links
 const TORBOX = 'https://torbox.app/subscription?referral=31530202-eef0-4f9d-be2b-781a58c40a30';
 
@@ -249,21 +249,23 @@ const badgeFormatter = {
 // Same info as the NMR formatter in one font, and every detail only once:
 // what the title says (resolution, source, HDR) is not repeated below it.
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-const mono = (x) => [...x].map((c) => {
-  const i = LETTERS.indexOf(c);
-  return i < 0 ? c : String.fromCodePoint(i < 52 ? 0x1d670 + i : 0x1d7f6 + i - 52);
-}).join('');
-const FONT = `::translate('${LETTERS}','${mono(LETTERS)}')`;
+// script letters; the plain-looking ones in between are italic, as Unicode has no script version there
+const SCRIPT = '𝒜𝐵𝒞𝒟𝐸𝐹𝒢𝐻𝐼𝒥𝒦𝐿𝑀𝒩𝒪𝒫𝒬𝑅𝒮𝒯𝒰𝒱𝒲𝒳𝒴𝒵𝒶𝒷𝒸𝒹𝑒𝒻𝑔𝒽𝒾𝒿𝓀𝓁𝓂𝓃𝑜𝓅𝓆𝓇𝓈𝓉𝓊𝓋𝓌𝓍𝓎𝓏𝟢𝟣𝟤𝟥𝟦𝟧𝟨𝟩𝟪𝟫';
+const script = (x) => [...x].map((c) => [...SCRIPT][LETTERS.indexOf(c)] ?? c).join('');
+const FONT = `::translate('${LETTERS}','${script(LETTERS)}')`;
 const swap = (pairs) => pairs.map(([from, to]) => `::replace('${from}','${to}')`).join('');
 const SMALL_SIZE = swap([[' TB', 'ᵀᴮ'], [' GB', 'ᴳᴮ'], [' MB', 'ᴹᴮ'], [' KB', 'ᴷᴮ']]) + FONT;
 const SMALL_RATE = swap([[' Mbps', 'ᴹᵇᵖˢ'], [' Kbps', 'ᴷᵇᵖˢ']]) + FONT;
 const has = (tag, yes = true) => `stream.visualTags::~${tag}::is${yes}`;
-const visual = (conditions, word) => `{${conditions.join('::and::')}["  ·  ${mono(word)}"||""]}`;
-const bestTier = [1, 2, 3, 4, 5, 6, 7, 8].map((n) =>
-  `{stream.seadex::isfalse::and::stream.rseMatched::string::~T${n}::istrue${Array.from({ length: n - 1 }, (_, i) => `::and::stream.rseMatched::string::~T${i + 1}::isfalse`).join('')}["☆  ${mono(`Tier ${n}`)}   "||""]}`).join('');
+const visual = (conditions, word) => `{${conditions.join('::and::')}["  ·  ${script(word)}"||""]}`;
+const tierNames = [['BD', 'BD', 8], ['Remux', 'Remux', 3], ['UHD Bluray', 'UHD', 3], ['HD Bluray', 'HD', 3], ['Web', 'Web', 6], ['Asian', 'Asian', 3]]
+  .flatMap(([name, label, n]) => Array.from({ length: n }, (_, i) =>
+    `{stream.seadex::isfalse::and::stream.rseMatched::~${name} T${i + 1}::istrue["☆  ${bold(`${label} T${i + 1}`.toUpperCase())}   "||""]}`)).join('');
 const minimalFormatter = {
-  name: `{stream.resolution::exists["{stream.resolution::replace('2160p','4K')::replace('1440p','2K')::replace('p','P')${FONT}}"||"${mono('N/A')}"]}`
-    + `{stream.quality::exists::and::stream.quality::~Unknown::isfalse["  {stream.quality::replace('BluRay REMUX','Remux')::replace('REMUX','Remux')${FONT}}"||""]}`
+  name: `{stream.resolution::exists["{stream.resolution::replace('2160p','4K')::replace('1440p','2K')::replace('p','P')${FONT}}"||"${script('N/A')}"]}`
+    // full star: cached, empty star: not cached yet
+    + '{service.cached::istrue[" ✦"||""]}{service.cached::isfalse[" ✧"||""]}'
+    + `{stream.quality::~REMUX::istrue["  ${script('Remux')}"||""]}`
     + visual([has('DV')], 'DV')
     + visual([has('HDR10+')], 'HDR10+')
     + visual([has('HDR10'), has('HDR10+', false)], 'HDR10')
@@ -271,18 +273,18 @@ const minimalFormatter = {
     + visual([has('HLG')], 'HLG')
     + visual(['DV', 'HDR10+', 'HDR10', 'HDR', 'HLG'].map((x) => has(x, false)), 'SDR'),
   description: [
-    `{stream.seadexBest::istrue["☆  ${bold('BEST')}   "||""]}{stream.seadex::istrue::and::stream.seadexBest::isfalse["☆  ${bold('ALTERNATIVE')}   "||""]}${bestTier}`
-      + `{stream.editions::exists["☆  {stream.editions::join(' · ')${FONT}}"||""]}{stream.visualTags::~IMAX::istrue::and::stream.editions::~IMAX::isfalse["☆  ${mono('IMAX')}"||""]}`,
+    `{stream.seadexBest::istrue["☆  ${bold('BEST')}   "||""]}{stream.seadex::istrue::and::stream.seadexBest::isfalse["☆  ${bold('ALTERNATIVE')}   "||""]}${tierNames}`
+      + `{stream.editions::exists["☆  {stream.editions::join(' · ')${FONT}}"||""]}{stream.visualTags::~IMAX::istrue::and::stream.editions::~IMAX::isfalse["☆  ${script('IMAX')}"||""]}`,
     `{?✎  {stream.title::title${FONT}}?}{? ({stream.year::string${FONT}})?}{?  ·  {stream.formattedSeasons${FONT}}?}{? {stream.formattedEpisodes${FONT}}?}`,
-    `{?✦  {stream.encode${FONT}}  ?}{stream.visualTags::remove('HDR+DV','DV Only','HDR Only','DV','HDR10+','HDR10','HDR','HLG','SDR','IMAX','Unknown')::length::>0["·  {stream.visualTags::remove('HDR+DV','DV Only','HDR Only','DV','HDR10+','HDR10','HDR','HLG','SDR','IMAX','Unknown')::join('  ·  ')${FONT}}  "||""]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse["·  {stream.regexMatched${FONT}}  "||""]}{stream.duration::>0["◷  {stream.duration::time::replace(':0s','')${FONT}}"||""]}`,
+    `{?▣  {stream.encode${FONT}}  ?}{stream.visualTags::remove('HDR+DV','DV Only','HDR Only','DV','HDR10+','HDR10','HDR','HLG','SDR','IMAX','Unknown')::length::>0["·  {stream.visualTags::remove('HDR+DV','DV Only','HDR Only','DV','HDR10+','HDR10','HDR','HLG','SDR','IMAX','Unknown')::join('  ·  ')${FONT}}  "||""]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse["·  {stream.regexMatched${FONT}}  "||""]}{stream.duration::>0["◷  {stream.duration::time::replace(':0s','')${FONT}}"||""]}`,
     `{stream.audioTags::exists::or::stream.audioChannels::exists["♫  "||""]}{?{stream.audioTags::join('  ·  ')${FONT}} ?}{?({stream.audioChannels::join(' · ')${FONT}})?}`,
     // "Dual Audio" says nothing new next to the two languages
-    `{stream.languages::exists::or::stream.subtitles::exists["⛿  "||""]}{stream.languages::length::>2["{stream.languageCodes::remove('Dual Audio')::join(' · ')${FONT}}   "||"{?{stream.languageCodes::join(' · ')${FONT}}   ?}"]}{stream.subtitles::exists["${mono('Sub')} ({stream.subtitleCodes::join(' · ')${FONT}})"||""]}`,
+    `{stream.languages::exists::or::stream.subtitles::exists["⛿  "||""]}{stream.languages::length::>2["{stream.languageCodes::remove('Dual Audio')::join(' · ')${FONT}}   "||"{?{stream.languageCodes::join(' · ')${FONT}}   ?}"]}{stream.subtitles::exists["${script('Sub')} ({stream.subtitleCodes::join(' · ')${FONT}})"||""]}`,
     `{stream.size::>0["◈  {stream.size::sbytes${SMALL_SIZE}}"||""]}{stream.folderSize::>0["  /  {stream.folderSize::sbytes${SMALL_SIZE}}"||""]}{stream.bitrate::>0["  ·  {stream.bitrate::sbitrate${SMALL_RATE}}"||""]}{stream.type::=usenet::and::stream.age::exists["  ·  {stream.age${FONT}}"||""]}`,
     `{?▷  {stream.network${FONT}}?}`,
-    `»  {service.cached::istrue["${mono('Ready')}  ·  "||""]}{service.cached::isfalse["${mono('Not Ready')}  ·  "||""]}{service.id::exists["{service.shortName${FONT}}  ·  "||""]}`
+    `»  {service.id::exists["{service.shortName${FONT}}  ·  "||""]}`
       + [['stream.library::istrue', 'Library'], ['stream.type::=usenet::or::stream.type::=stremio-usenet', 'Usenet'], ['stream.type::=p2p', 'P2P'], ['stream.type::=http', 'Web Link'], ['stream.type::=youtube', 'Youtube'], ['stream.type::=live', 'Live'], ['stream.proxied::istrue', 'Proxied'], ['stream.private::istrue', 'Private']]
-        .map(([cond, word]) => `{${cond}["${mono(word)}  ·  "||""]}`).join('')
+        .map(([cond, word]) => `{${cond}["${script(word)}  ·  "||""]}`).join('')
       + `{addon.name${FONT}}`,
     `{?ℹ  {stream.message${FONT}}?}`,
     "{?▤  {stream.filename::replace('RARBG','')::replace('rarbg','')}?}",
