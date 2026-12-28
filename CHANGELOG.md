@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.3 (2026-12-28)
+
+- NMR Minimal shows the source, such as WEB-DL or BluRay, next to the codec
+- NMR Minimal has the font from 1.2.1 in the title again and uses the same kind of separators as NMR
+
 ## 1.2.2 (2026-12-28)
 
 - NMR Minimal has a new font and a star in the title: ✦ is cached, ✧ is not cached yet
