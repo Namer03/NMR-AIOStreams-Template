@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 const here = new URL('.', import.meta.url);
 const { base, parts } = JSON.parse(readFileSync(new URL('base.json', here), 'utf8'));
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 const REPO = process.env.REPO ?? 'Namer03/NMR-AIOStreams-Template'; // used for the update links
 const TORBOX = 'https://torbox.app/subscription?referral=31530202-eef0-4f9d-be2b-781a58c40a30';
 
@@ -25,6 +25,14 @@ const opt = (value, label = value) => ({ value, label });
 const on = (expression, extra = {}) => ({ expression, enabled: true, ...extra });
 const when = (cond, item) => ({ __if: cond, ...item });
 const val = (cond, value) => ({ __if: cond, __value: value });
+
+// "nmr" follows the preset: Slow shows everything, all other presets are tidy.
+const follow = (id, slow, other) => ({
+  [slow]: `inputs.${id} == ${slow} or inputs.${id} == nmr and inputs.preset == slow`,
+  [other]: `inputs.${id} == ${other} or inputs.${id} == nmr and inputs.preset != slow`,
+});
+const RESULTS = follow('extras.results', 'everything', 'tidy');
+const LOW = follow('lowQuality', 'show', 'hide');
 
 // ---------------------------------------------------------------- anime audio
 const READY = "negate(type(uncached(streams),'debrid'), streams)";
@@ -105,7 +113,6 @@ const RES = { '1440p': ['2160p'], '1080p': ['2160p', '1440p'], '720p': ['2160p',
 const overLimit = `merge(${[
   limit('maxMovie', `${MOVIE} ? size(streams, '{{inputs.maxMovie}}GB') : []`),
   limit('maxEpisode', `${MOVIE} ? [] : size(streams, '{{inputs.maxEpisode}}GB')`),
-  limit('maxBitrate', "bitrate(streams, '{{inputs.maxBitrate}}Mbps')"),
 ].map((x) => `(${x})`).join(', ')})`;
 const rankByLimit = {
   __switch: 'inputs.animeAudio',
@@ -116,8 +123,8 @@ const rankByLimit = {
   default: [on(`/*Over Limits Last*/ pin(merge(${overLimit}, ${NOT_READY}), 'bottom')`)],
 };
 const rejected = (S) => `merge(${[
-  is('hi10p', 'hide', `merge(visualTag(encode(${S}, 'AVC'), '10bit'), keyword(${S}, 'filename,folderName', 'hi10p', 'hi10'), keyword(encode(${S}, 'AVC'), 'filename,folderName', 'yuv420p10', 'yuv422p10', 'yuv444p10'))`),
-  is('dvOnly', 'hide', `negate(visualTag(${S}, 'HDR', 'HDR10', 'HDR10+'), visualTag(${S}, 'DV'))`),
+  is('blockHi10p', 'true', `merge(visualTag(encode(${S}, 'AVC'), '10bit'), keyword(${S}, 'filename,folderName', 'hi10p', 'hi10'), keyword(encode(${S}, 'AVC'), 'filename,folderName', 'yuv420p10', 'yuv422p10', 'yuv444p10'))`),
+  is('blockDvOnly', 'true', `negate(visualTag(${S}, 'HDR', 'HDR10', 'HDR10+'), visualTag(${S}, 'DV'))`),
   is('device.hdr', 'true', `visualTag(${S}, ${q(HDR)}, 'DV')`),
   is('device.av1', 'true', `encode(${S}, 'AV1')`),
   is('device.vc1', 'true', `encode(${S}, 'VC-1')`),
@@ -128,7 +135,7 @@ const rejected = (S) => `merge(${[
   ...Object.entries(RES).map(([r, x]) => is('maxResolution', r, `resolution(${S}, ${q(x)})`)),
 ].map((x) => `(${x})`).join(', ')})`;
 const STAGES = "'filter', 'language', 'subtitle', 'limit', 'excluded', 'required', 'title', 'year', 'episode', 'digitalRelease'";
-const bypass = `/*SeaDex & Library Bypass*/ passthrough(negate(${rejected('streams')}, merge(count(streams) == 1 ? library(streams) : [], '{{inputs.results}}' == 'tidy' ? seadex(streams, 'best') : [])), ${STAGES})`;
+const bypass = `/*SeaDex & Library Bypass*/ passthrough(negate(${rejected('streams')}, merge(count(streams) == 1 ? library(streams) : [], ('{{inputs.extras.results}}' == 'tidy' or ('{{inputs.extras.results}}' == 'nmr' and '{{inputs.preset}}' != 'slow')) ? seadex(streams, 'best') : [])), ${STAGES})`;
 
 // Drop rips once there are enough good sources.
 const GOOD = `count(quality(resolution(${READY}, '2160p', '1440p', '1080p', '720p'), 'Bluray REMUX', 'DVD REMUX', 'Bluray', 'WEB-DL')) > 10`;
@@ -161,13 +168,9 @@ const ORDER = Object.keys(ADDON_INFO);
 const presets = ORDER.map((type) => {
   const p = structuredClone(parts.presets.find((x) => x.type === type));
   delete p.options.services; // use every service the user picks
-  p.options.timeout = {
-    __switch: 'inputs.timeout',
-    cases: { quick: 3500, patient: 12000 },
-    default: type === 'meteor' ? 8000 : p.options.timeout,
-  };
+  p.options.timeout = '{{inputs.timeout}}';
   p.category ??= 'Debrid';
-  return when(`inputs.addons includes ${type}`, p);
+  return when(`inputs.preset == slow or ${type === 'meteor' ? 'inputs.preset == fast or ' : ''}inputs.preset == custom and inputs.addons includes ${type}`, p);
 });
 
 // Smaller files: the size tiers decide first, then language and release group.
@@ -182,18 +185,18 @@ const bestSort = [...base.sortCriteria.cached].sort((a, b) => (b.key === 'stream
 // ---------------------------------------------------------------------- config
 const subtitleAddon = {
   type: 'custom', instanceId: '5c5', enabled: true, category: 'Subs',
-  options: { name: 'Community Subtitles', manifestUrl: '{{inputs.subtitleUrl}}', timeout: 5000, resources: ['subtitles'], mediaTypes: [] },
+  options: { name: 'Community Subtitles', manifestUrl: '{{inputs.subtitleUrl}}', timeout: '{{inputs.timeout}}', resources: ['subtitles'], mediaTypes: [] },
 };
-const config = (kind) => ({
-  ...structuredClone(base),
+const config = {
+  ...base,
   addonName: '{{inputs.look.addonName}}',
   addonLogo: '{{inputs.look.addonLogo}}',
-  addonDescription: `NMR ${kind === 'fast' ? 'Fast' : 'All'} v${VERSION}`,
+  addonDescription: `NMR v${VERSION}`,
   tmdbApiKey: '<template_placeholder>',
   tvdbApiKey: '<optional_template_placeholder>',
   addonCategoryColors: parts.categoryColors,
   variants: { __if: 'services.torbox', __value: parts.torboxDown },
-  presets: { __if: 'inputs.addons', __value: [...presets, when('inputs.subtitleUrl', subtitleAddon)] },
+  presets: { __if: 'inputs.preset != keep', __value: [...presets, when('inputs.subtitleUrl', subtitleAddon)] },
   formatter: {
     __if: 'inputs.look.formatter != keep',
     __value: { id: 'custom', definitions: { custom: parts.formatter } },
@@ -201,24 +204,28 @@ const config = (kind) => ({
   statistics: { ...parts.statistics, enabled: '{{inputs.look.stats}}' },
   precacheNextEpisode: '{{inputs.extras.nextEpisode}}',
   digitalReleaseFilter: { ...parts.digital, enabled: '{{inputs.extras.digitalRelease}}' },
-  episodeTitleMatching: parts.episodeTitle[kind],
+  episodeTitleMatching: parts.episodeTitle.fast,
   seasonEpisodeMatching: {
     ...base.seasonEpisodeMatching,
-    requestTypes: kind === 'fast' ? ['series', 'anime'] : ['movie', 'series', 'anime'],
+    requestTypes: ['series', 'anime', val('inputs.preset == slow', 'movie')],
   },
-  excludeUncached: { __switch: 'inputs.uncached', cases: { true: false }, default: true },
+  excludeUncached: {
+    __switch: 'inputs.uncached',
+    cases: { show: false, hide: true },
+    default: { __switch: 'inputs.preset', cases: { slow: false }, default: true },
+  },
 
   excludedResolutions: [
-    val('!inputs.lowQuality', ['240p', '144p', '360p', '576p']),
+    val(LOW.hide, ['240p', '144p', '360p', '576p']),
     ...Object.entries(RES).map(([r, x]) => val(`inputs.maxResolution == ${r}`, x)),
   ],
   excludedQualities: [
     'SCR', 'TC', 'TS', 'CAM',
-    val('!inputs.lowQuality', ['HDTV', 'DVDRip']),
+    val(LOW.hide, ['HDTV', 'DVDRip']),
   ],
   excludedVisualTags: [
     '3D', 'H-OU', 'H-SBS',
-    val('inputs.dvOnly == hide', 'DV Only'),
+    val('inputs.blockDvOnly', 'DV Only'),
     val('inputs.device.hdr', [...HDR, 'DV']),
     val('inputs.extras.upscaled', ['Upscaled', 'AI']),
   ],
@@ -244,26 +251,26 @@ const config = (kind) => ({
   includedStreamExpressions: [
     on('<SYNCED: https://git.tamtaro.de/ISE.json>'),
     on(bypass),
-    when('inputs.results == everything', on(parts.movieParts)),
-    on(parts.aliases[kind]),
+    when(RESULTS.everything, on(parts.movieParts)),
+    on(parts.aliases.fast),
   ],
   excludedStreamExpressions: [
-    on(`/*NMR ${kind === 'fast' ? 'Fast' : 'All'} v${VERSION}*/ []`),
+    on(`/*NMR v${VERSION}*/ []`),
     on('<SYNCED: https://git.tamtaro.de/ESE.json>'),
     when('inputs.torboxTier == pro', on("/*TB Pro Download Limit*/ folderSize(uncached(service(streams, 'torbox')), '1TB')")),
     when('inputs.torboxTier == nonPro', on("/*TB Non-Pro Download Limit*/ folderSize(uncached(service(streams, 'torbox')), '200GB')")),
     when('inputs.burnedIn == hide', on("/*No Burned-in Subs*/ merge(regexMatched(streams, 'Hardsub'), quality(streams, 'HC HD-Rip'))")),
     when('inputs.burnedIn == only', on(`/*Only Burned-in Subs*/ count(${BURNED}) > 0 ? negate(${BURNED}, streams) : []`)),
-    when('inputs.hi10p == hide', on(parts.protectHide)),
-    when('inputs.hi10p != hide', on(parts.protect)),
-    when('inputs.hi10p == hide', on(parts.noHi10p)),
-    val('inputs.maxMovie > 0 or inputs.maxEpisode > 0 or inputs.maxBitrate > 0', [rankByLimit]),
+    when('inputs.blockHi10p', on(parts.protectHide)),
+    when('!inputs.blockHi10p', on(parts.protect)),
+    when('inputs.blockHi10p', on(parts.noHi10p)),
+    val('inputs.maxMovie > 0 or inputs.maxEpisode > 0', [rankByLimit]),
     when('inputs.burnedIn == prefer', on(`/*Burned-in Subs First*/ pin(passthrough(negate(${NOT_READY}, ${BURNED}), 'excluded'), 'top')`)),
     when('inputs.burnedIn == only', on(`/*Keep Burned-in Subs*/ passthrough(${BURNED}, 'excluded')`)),
-    ...parts.keepFilters.map((e) => when('inputs.results == tidy', on(e.replace(/\b100\b/g, '{{inputs.perQuality}}')))),
-    when('inputs.results == tidy', on(tidyQuality)),
-    when('inputs.results == tidy', on(tidyResolution)),
-    when('inputs.results == everything', on(parts.lowRes)),
+    ...parts.keepFilters.map((e) => when(RESULTS.tidy, on(e.replace(/\b100\b/g, '{{inputs.extras.perQuality}}')))),
+    when(RESULTS.tidy, on(tidyQuality)),
+    when(RESULTS.tidy, on(tidyResolution)),
+    when(RESULTS.everything, on(parts.lowRes)),
   ],
   preferredStreamExpressions: [
     ...smallTiers,
@@ -276,7 +283,6 @@ const config = (kind) => ({
   rankedStreamExpressions: [
     ...parts.ranked.map((x) => ({ ...x })),
     wrongDub,
-    when('inputs.dvOnly == lower', { expression: "/*DV Only*/ negate(visualTag(streams, 'HDR', 'HDR10', 'HDR10+'), visualTag(streams, 'DV'))", score: -10000, enabled: true }),
     when('inputs.extras.otherLanguages', { expression: "/*Other Languages (low priority)*/ negate(language(streams, '{{inputs.language}}', '{{inputs.language2}}', '{{inputs.animeAudio}}', originalLanguage, 'Dual Audio', 'Multi', 'Dubbed', 'Unknown'), streams)", score: -1000, enabled: true }),
   ],
   selOverrides: [
@@ -286,38 +292,35 @@ const config = (kind) => ({
     // for other dub languages, and left at the synced -10000 for original audio.
     when('inputs.animeAudio == English or inputs.animeAudio == any', { expression: '[]', score: 0, exprNames: ['Dubs Only'] }),
     when(DUB_LANG, { expression: '[]', exprNames: ['Dubs Only'], disabled: true }),
-    when('inputs.hi10p == lower', { expression: '[]', score: -10000, exprNames: ['H.264 10bit'], disabled: false }),
+    when('!inputs.blockHi10p', { expression: '[]', score: -10000, exprNames: ['H.264 10bit'], disabled: false }),
     parts.dualTag,
     // These groups are only "bad" because their second audio is Portuguese.
     ...['Radarr', 'Sonarr'].map((x) => when('inputs.language == Portuguese or inputs.language == Portuguese (Brazil) or inputs.language2 == Portuguese or inputs.language2 == Portuguese (Brazil)', { expression: '[]', exprNames: [x, 'Bad Dual'], disabled: true })),
     // HEVC is the point of smaller files, so it must not be penalised there.
     when('inputs.fileMode != best', { expression: '[]', exprNames: ['x265'], disabled: true }),
-    ...parts.overridesAll.map((o) => when('inputs.results == everything', o)),
+    ...parts.overridesAll.map((o) => when(RESULTS.everything, o)),
   ],
-});
+};
 
 // ---------------------------------------------------------------------- inputs
 const head = (id, description) => ({ id, name: '', description, type: 'alert', intent: 'info-basic' });
-const playable = (id, name, description, def) => ({
-  id, name, description, type: 'select', required: true, default: def,
-  options: [opt('play', 'Plays fine: treat it like any other'), opt('lower', 'Allow it, but rank it lower'), opt('hide', 'Hide it, even when SeaDex picks it')],
-});
 const bool = (id, name, description, def) => ({ id, name, description, type: 'boolean', default: def });
 const gb = (id, name) => ({ id, name, type: 'number', default: 0, constraints: { min: 0, max: 100 }, description: 'Good files up to this size come first, larger ones move down. 0 means no limit.' });
-const inputs = (fast) => [
-  { id: 'intro', name: `NMR ${fast ? 'Fast' : 'All'}`, type: 'alert', intent: 'info', description: fast
-    ? 'One quick add-on and cached results only, so lists open fast. Everything below can be changed.'
-    : 'Every add-on, cached and uncached, for titles where Fast does not find enough. Everything below can be changed.' },
-  { __if: '!services', id: 'noService', name: 'No debrid service selected', type: 'alert', intent: 'warning', description: 'Only the direct HTTP add-ons (Sootio and HdHub) give playable results without a debrid service. Go back to add one, or tick those add-ons.' },
+const inputs = [
+  { id: 'intro', name: `NMR ${VERSION}`, type: 'alert', intent: 'info', description: 'Everything already starts on the NMR defaults. Pick a preset, then change only what you want.' },
+  { __if: '!services', id: 'noService', name: 'No debrid service selected', type: 'alert', intent: 'warning', description: 'Only the direct HTTP add-ons (Sootio and HdHub) give playable results without a debrid service. Go back to add one, or use the Slow preset, which includes them.' },
   { id: 'referral', name: 'Need a debrid service?', type: 'alert', intent: 'info-basic', description: `[Get TorBox here](${TORBOX}). This is a referral link: signing up through it supports NMR.` },
 
   head('h1', '**Add-ons**'),
-  { id: 'addons', name: 'Add-ons', type: 'multi-select', default: fast ? ['meteor'] : ORDER, options: ORDER.map((k) => opt(k, ADDON_INFO[k])),
-    description: 'Fewer add-ons is faster, more add-ons finds more. Clear the list to keep the add-ons you already have.' },
-  { id: 'timeout', name: 'How long to wait for add-ons', type: 'select', required: true, default: 'normal',
-    description: 'Add-ons that take longer than this are skipped.',
-    options: [opt('quick', 'Quick: 3.5 seconds'), opt('normal', 'Normal: 4 to 8 seconds, set per add-on'), opt('patient', 'Patient: 12 seconds')] },
-  bool('uncached', 'Show uncached results', 'Uncached results must be downloaded by your debrid service before they play.', !fast),
+  { id: 'preset', name: 'Preset', type: 'select', required: true, default: 'fast',
+    description: 'Fast opens quickly. Slow finds more, for titles where Fast does not find enough.',
+    options: [opt('fast', 'Fast: Meteor only'), opt('slow', `Slow: all ${ORDER.length} add-ons`), opt('custom', 'Custom: choose add-ons'), opt('keep', 'Keep my current add-ons')] },
+  { __if: 'inputs.preset == custom', id: 'addons', name: 'Add-ons', type: 'multi-select', required: true, default: ['meteor'], options: ORDER.map((k) => opt(k, ADDON_INFO[k])),
+    description: 'Fewer add-ons is faster, more add-ons finds more.' },
+  { id: 'timeout', name: 'Add-on timeout (ms)', type: 'number', required: true, default: 8000, constraints: { min: 1000, max: 50000 },
+    description: 'Add-ons that take longer than this are skipped. 1000 is one second.' },
+  { id: 'uncached', name: 'Uncached results', type: 'select', required: true, default: 'nmr', description: 'Uncached results must be downloaded by your debrid service before they play. They are listed last.',
+    options: [opt('nmr', 'NMR default: only with the Slow preset'), opt('show', 'Show'), opt('hide', 'Hide')] },
   { __if: 'services.torbox', id: 'torboxTier', name: 'TorBox plan', type: 'select', required: true, default: 'pro',
     description: 'Hides uncached downloads that are too big for your plan.',
     options: [opt('pro', 'Pro: 1 TB'), opt('nonPro', 'Essential or Standard: 200 GB'), opt('none', 'No limit')] },
@@ -339,8 +342,8 @@ const inputs = (fast) => [
     options: [opt('normal', 'No preference'), opt('prefer', 'Show them first'), opt('only', 'Show only them, if there are any'), opt('hide', 'Hide them')] },
 
   head('h3', '**What your TV or player can play**'),
-  playable('hi10p', 'Hi10P anime (10-bit H.264)', 'Common in older anime releases. Many TVs cannot decode it in hardware.', fast ? 'lower' : 'hide'),
-  playable('dvOnly', 'Dolby Vision without HDR fallback', 'Shows green or purple colours on screens without Dolby Vision. Releases with both Dolby Vision and HDR are not affected.', 'hide'),
+  bool('blockHi10p', 'Block Hi10P', 'Turn on if your TV or player cannot play 10-bit H.264. Also blocks SeaDex picks. When off, it is allowed but ranked a bit lower.', false),
+  bool('blockDvOnly', 'Block Dolby Vision without HDR', 'Leave on unless your screen supports Dolby Vision, otherwise colours look green or purple. Releases with both Dolby Vision and HDR are not affected.', true),
   { id: 'device', name: 'Other formats it cannot play', type: 'subsection', subsectionIntent: 'inline', description: 'Turn on what your device cannot play and it will be hidden.', subOptions: [
     bool('av1', 'Hide AV1', 'Older TVs and streaming sticks cannot decode it.', false),
     bool('vc1', 'Hide VC-1', 'Found in some older Blu-ray remuxes.', false),
@@ -356,21 +359,22 @@ const inputs = (fast) => [
     options: [opt('best', 'Best quality, any size'), opt('balanced', 'Best quality in smaller files: about 4.5 GB per hour in 1080p, 11 GB in 4K')] },
   gb('maxMovie', 'Preferred maximum movie size (GB)'),
   gb('maxEpisode', 'Preferred maximum episode size (GB)'),
-  { id: 'maxBitrate', name: 'Preferred maximum bitrate (Mbps)', type: 'number', default: 0, constraints: { min: 0, max: 250 }, description: 'For slow connections: set this a bit below your internet speed. Files above it move down. 0 means no limit.' },
-  bool('lowQuality', 'Include low quality', 'Low resolutions, HDTV and DVD rips. Useful for old or rare titles. Cinema recordings are always hidden.', !fast),
+  { id: 'lowQuality', name: 'Low quality', type: 'select', required: true, default: 'nmr', description: 'Low resolutions, HDTV and DVD rips. Useful for old or rare titles. Cinema recordings are always hidden.',
+    options: [opt('nmr', 'NMR default: only with the Slow preset'), opt('show', 'Show'), opt('hide', 'Hide')] },
   { id: 'animeTop', name: 'Best anime result', type: 'select', required: true, default: 'remux', description: 'What comes first within your chosen anime audio.', options: [opt('remux', 'Remuxes, then SeaDex picks'), opt('seadex', 'SeaDex picks, then remuxes')] },
-  { id: 'results', name: 'Result list', type: 'select', required: true, default: fast ? 'tidy' : 'everything', description: 'Tidy drops weak results when there are enough good ones.', options: [opt('tidy', 'Tidy'), opt('everything', 'Everything playable')] },
-  { id: 'perQuality', name: 'Results per quality (Tidy only)', type: 'number', required: true, default: 100, constraints: { min: 1, max: 100 }, description: 'How many to keep for each resolution and quality, plus up to half as many again when there are few Blu-rays. Try 3 to 5 for a short list. 100 keeps practically all.' },
 
-  { id: 'extras', name: 'Extras', type: 'subsection', subsectionIntent: 'inline', description: 'Next episode, release dates, upscales and other languages.', subOptions: [
+  { id: 'extras', name: 'Extras', type: 'subsection', subsectionIntent: 'inline', description: 'Result list, next episode, release dates, upscales and other languages.', subOptions: [
+    { id: 'results', name: 'Result list', type: 'select', default: 'nmr', description: 'Tidy drops weak results when there are enough good ones.',
+      options: [opt('nmr', 'NMR default: everything with Slow, otherwise tidy'), opt('tidy', 'Tidy'), opt('everything', 'Everything playable')] },
+    { id: 'perQuality', name: 'Results per quality (Tidy only)', type: 'number', default: 100, constraints: { min: 1, max: 100 }, description: 'Try 3 to 5 for a short list. 100 keeps practically all.' },
     bool('nextEpisode', 'Prepare the next episode', 'Gets the next episode ready while you watch.', true),
     bool('digitalRelease', 'Hide results before the digital release', 'Avoids fakes of films that are still only in cinemas.', false),
     bool('upscaled', 'Hide AI upscales', 'Hides releases marked as upscaled or AI enhanced.', false),
     bool('otherLanguages', 'Rank other languages lower', 'Pushes down releases that are only in languages you did not choose.', true),
   ] },
   { id: 'look', name: 'Name and look', type: 'subsection', subsectionIntent: 'inline', description: 'Add-on name, logo, result style and statistics.', subOptions: [
-    { id: 'addonName', name: 'Add-on name', description: 'Shown in your app.', type: 'string', default: fast ? 'NMR' : 'NMR | ALL' },
-    { id: 'addonLogo', name: 'Logo', description: 'Image link.', type: 'url', default: fast ? 'https://pbs.twimg.com/tweet_video_thumb/HS7WrbvWkAEPkcR.jpg' : 'https://i.imgur.com/x6V7dyT.png' },
+    { id: 'addonName', name: 'Add-on name', description: 'Shown in your app.', type: 'string', default: 'NMR' },
+    { id: 'addonLogo', name: 'Logo', description: 'Image link.', type: 'url', default: 'https://pbs.twimg.com/tweet_video_thumb/HS7WrbvWkAEPkcR.jpg' },
     { id: 'formatter', name: 'Result style', description: 'How each result is written.', type: 'select', default: 'nmr', options: [opt('nmr', 'NMR'), opt('keep', 'Keep my current style')] },
     bool('stats', 'Show statistics', 'Adds a summary under the results.', true),
   ] },
@@ -378,19 +382,17 @@ const inputs = (fast) => [
 ];
 
 const raw = `https://raw.githubusercontent.com/${REPO}/main`;
-const template = (kind) => ({
+const template = {
   metadata: {
-    id: `nmr.${kind}`,
-    name: kind === 'fast' ? 'NMR Fast' : 'NMR All',
-    description: kind === 'fast'
-      ? 'Opens fast: one quick add-on and cached results. Choose your add-ons, languages, anime audio, and what your TV can play.'
-      : 'Finds more: every add-on, cached and uncached. Choose your add-ons, languages, anime audio, and what your TV can play.',
+    id: 'nmr',
+    name: 'NMR',
+    description: 'Anime-focused setup for debrid users. Pick the Fast or Slow preset, then choose your languages, anime audio, and what your TV can play.',
     author: 'NMR', source: 'external', version: VERSION, category: 'Debrid',
     serviceRequired: false, setToSaveInstallMenu: true,
     ...(REPO ? { sourceUrl: `${raw}/NMR-Templates.json`, changelogUrl: `${raw}/CHANGELOG.md` } : {}),
-    inputs: inputs(kind === 'fast'),
+    inputs,
   },
-  config: config(kind),
-});
-writeFileSync(new URL('../NMR-Templates.json', here), JSON.stringify([template('fast'), template('all')], null, 2) + '\n');
+  config,
+};
+writeFileSync(new URL('../NMR-Templates.json', here), JSON.stringify(template, null, 2) + '\n');
 console.log('built', VERSION);

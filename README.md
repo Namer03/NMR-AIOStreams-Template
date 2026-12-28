@@ -1,18 +1,18 @@
-# NMR templates for AIOStreams
+# NMR template for AIOStreams
 
-Two ready-made [AIOStreams](https://github.com/Viren070/AIOStreams) setups for debrid users, with a focus on anime. Pick one, answer a few questions, and you're done.
+<img src="https://pbs.twimg.com/tweet_video_thumb/HS7WrbvWkAEPkcR.jpg" alt="NMR logo" width="160">
 
-| | **NMR Fast** | **NMR All** |
+A ready-made [AIOStreams](https://github.com/Viren070/AIOStreams) setup for debrid users, with a focus on anime. Pick a preset, change what you want, and you're done.
+
+| | **Fast** (default) | **Slow** |
 |---|---|---|
 | Best for | Everyday watching | Titles where Fast finds too little |
 | Add-ons | Meteor | All 11 |
-| Uncached results | Hidden | Shown |
+| Uncached results | Hidden | Shown, listed last |
 | Result list | Tidy | Everything playable |
 | Low quality (HDTV, DVD rips, low resolutions) | Hidden | Shown |
-| Hi10P anime | Ranked lower | Hidden |
-| Dolby Vision without HDR fallback | Hidden | Hidden |
 
-These are only the starting values. Both templates have the same options, and you can install both side by side.
+You can also choose your own add-ons, or keep the ones you already have. Every row above can be changed separately.
 
 ## Install
 
@@ -23,8 +23,8 @@ These are only the starting values. Both templates have the same options, and yo
    https://raw.githubusercontent.com/Namer03/NMR-AIOStreams-Template/main/NMR-Templates.json
    ```
 
-3. Choose **NMR Fast** or **NMR All**.
-4. Pick your debrid service, answer the options, and enter your keys.
+3. Pick your debrid service.
+4. Choose the Fast or Slow preset, change any options you like, and enter your keys.
 
 You need a debrid service and a free [TMDB API key](https://www.themoviedb.org/settings/api). Some instances already provide the TMDB key. A TVDB key is optional.
 
@@ -36,9 +36,9 @@ No debrid service yet? [Get TorBox here](https://torbox.app/subscription?referra
 
 | Option | What it does |
 |---|---|
-| Add-ons | Choose any of the 11. Clear the list to keep the add-ons you already have. |
-| How long to wait | Quick (3.5 s), Normal (4 to 8 s), or Patient (12 s). |
-| Show uncached results | Includes results your debrid service must download first. |
+| Preset | Fast, Slow, Custom (choose your own), or keep your current add-ons. |
+| Add-on timeout | How long to wait for each add-on, in milliseconds. The default is 8000 (8 seconds). |
+| Uncached results | Results your debrid service must download first. Shown with Slow unless you change it. |
 | TorBox plan | Hides uncached downloads too big for your plan. Only shown for TorBox. |
 
 Available add-ons: Meteor, Torrentio, STorz (StremThru), MediaFusion, ComeTorz, Knaben, nekoBT, SeaDex, your debrid library, Sootio, and HdHub.
@@ -70,17 +70,14 @@ The template can add [Stremio Community Subtitles](https://stremio-community-sub
 2. Set your languages and copy your manifest link. If it starts with `stremio://`, change that to `https://`.
 3. Paste it into **Community Subtitles link** when you import the template.
 
-The link is personal, so don't share it. At least one add-on must be ticked in the add-on list, otherwise your current add-ons are kept unchanged and the subtitles are not added.
+The link is personal, so don't share it. If you choose to keep your current add-ons, the subtitles are not added.
 
 ### What your TV or player can play
 
-Hi10P and Dolby Vision are separate options, because many TVs play one but not the other. Each can be set to:
+Hi10P and Dolby Vision are separate options, because many TVs play one but not the other.
 
-- **Plays fine**: treated like any other release.
-- **Rank it lower**: stays available, but gets a big penalty.
-- **Hide it**: never shown, even when SeaDex picks it as the best release.
-
-The Dolby Vision option is only about releases **without** HDR fallback. Releases with both Dolby Vision and HDR stay.
+- **Block Hi10P** (off by default): hides 10-bit H.264, even when SeaDex picks it as the best release. When off, Hi10P is allowed but ranked a bit lower.
+- **Block Dolby Vision without HDR** (on by default): hides releases that only have Dolby Vision. Releases with both Dolby Vision and HDR stay. Turn it off if your screen supports Dolby Vision.
 
 You can also hide AV1, VC-1, all HDR, TrueHD, and DTS.
 
@@ -91,11 +88,8 @@ You can also hide AV1, VC-1, all HDR, TrueHD, and DTS.
 | Highest resolution | 4K, 1440p, 1080p, or 720p. |
 | Quality or smaller files | See below. |
 | Preferred maximum size | For movies and episodes, in GB. Larger files move down the list. |
-| Preferred maximum bitrate | For slow connections: set it a bit below your internet speed. Files above it move down. |
-| Include low quality | Useful for old or rare titles. |
+| Low quality | Useful for old or rare titles. Shown with Slow unless you change it. |
 | Best anime result | Remuxes first, or SeaDex picks first. |
-| Result list | Tidy drops weak results when there are enough good ones. |
-| Results per quality | For a short list, use 3 to 5 with Tidy. |
 
 **Quality or smaller files** changes the order of results:
 
@@ -104,7 +98,7 @@ You can also hide AV1, VC-1, all HDR, TrueHD, and DTS.
 | Best quality | The best release at any size. |
 | Smaller files | The best encodes up to about 4.5 GB per hour in 1080p, or 11 GB per hour in 4K. |
 
-None of these options remove remuxes or other large files. They only change the order. With a size or bitrate limit, anime is listed like this:
+None of these options remove remuxes or other large files. They only change the order. With a size limit, anime is listed like this:
 
 1. Your anime audio, within the limits
 2. Your anime audio, over the limits
@@ -115,14 +109,16 @@ Movies and series list everything within the limits first. Inside each group, be
 
 ### Extras and look
 
-Prepare the next episode, hide results before the digital release, hide AI upscales, rank other languages lower, and change the name, logo, result style, and statistics.
+**Result list** starts on the NMR default: everything with Slow, otherwise tidy. Tidy drops weak results when there are enough good ones. For a short list, use Tidy with 3 to 5 results per quality.
+
+You can also prepare the next episode, hide results before the digital release, hide AI upscales, rank other languages lower, and change the name, logo, result style, and statistics.
 
 ## Good to know
 
 - Importing a template replaces your current filters and sorting. Export your setup first if you want to keep it.
 - Language and format filters rely on what the release name or media info says. A badly named release can slip through.
 - Burned-in subtitles are only found when the release name mentions them, and the name rarely gives the language. Korean hardsubs (KORSUB) only count when Korean is one of your languages.
-- Keep "SeaDex" ticked if you want its picks added as results. Releases from other add-ons are still marked as SeaDex picks without it.
+- SeaDex picks are marked in the results even with the Fast preset. The SeaDex add-on, included in Slow, also adds its picks as results.
 
 ## Changing the template
 
